@@ -2,7 +2,7 @@ name: Real Data Trading Daily Video Pipeline
 
 on:
   schedule:
-    # Runs daily at 12:00 UTC (5:30 PM IST) — ahead of US Post-Market
+    # Runs daily at 12:00 UTC (5:30 PM IST) — ahead of US Post-Market & 7 PM IST target
     - cron: '0 12 * * *'
   workflow_dispatch:
     inputs:
@@ -38,13 +38,13 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
-      - name: Render PRO animated video and metadata
+      - name: Render PRO animated video, thumbnail, and metadata
         env:
           TOPIC_OVERRIDE: ${{ github.event.inputs.topic_override }}
         run: |
           python render_and_upload.py
 
-      - name: Publish MP4 as GitHub Release asset and notify Make.com Webhook
+      - name: Publish MP4 + Thumbnail as GitHub Release assets and notify Make.com Webhook
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           MAKE_WEBHOOK_URL: ${{ secrets.MAKE_WEBHOOK_URL }}
@@ -54,16 +54,19 @@ jobs:
           TITLE="$(jq -r '.title' "$META")"
           DESC="$(jq -r '.description' "$META")"
           MP4_FILE="$(jq -r '.mp4_path' "$META")"
+          THUMB_FILE="$(jq -r '.thumb_path' "$META")"
           FILE_NAME="$(jq -r '.filename' "$META")"
           TAG="auto-$(date -u +%Y%m%d-%H%M%S)"
 
-          echo "Creating GitHub Release $TAG with $MP4_FILE ..."
-          gh release create "$TAG" "$MP4_FILE" \
+          echo "Creating GitHub Release $TAG with $MP4_FILE and $THUMB_FILE ..."
+          gh release create "$TAG" "$MP4_FILE" "$THUMB_FILE" \
             --title "$TITLE" \
             --notes "Automated Real Data Trading render ($FILE_NAME)"
 
-          VIDEO_URL="$(gh release view "$TAG" --json assets --jq '.assets[0].url')"
+          VIDEO_URL="$(gh release view "$TAG" --json assets --jq '.assets[] | select(.name | endswith(".mp4")) | .url')"
+          THUMB_URL="$(gh release view "$TAG" --json assets --jq '.assets[] | select(.name | endswith(".png")) | .url')"
           echo "Direct MP4 URL: $VIDEO_URL"
+          echo "Direct Thumbnail URL: $THUMB_URL"
 
           if [ -z "$MAKE_WEBHOOK_URL" ]; then
             echo "WARN: MAKE_WEBHOOK_URL secret is empty — skipping webhook POST."
@@ -74,8 +77,9 @@ jobs:
             --arg title "$TITLE" \
             --arg description "$DESC" \
             --arg video_url "$VIDEO_URL" \
+            --arg thumb_url "$THUMB_URL" \
             --arg filename "$FILE_NAME" \
-            '{title: $title, description: $description, video_url: $video_url, filename: $filename}')"
+            '{title: $title, description: $description, video_url: $video_url, thumb_url: $thumb_url, filename: $filename}')"
 
           HTTP_CODE="$(curl -sS -o /tmp/make_resp.txt -w '%{http_code}' \
             -X POST "$MAKE_WEBHOOK_URL" \
@@ -84,11 +88,13 @@ jobs:
           echo "Make.com webhook HTTP $HTTP_CODE: $(cat /tmp/make_resp.txt)"
           test "$HTTP_CODE" -ge 200 -a "$HTTP_CODE" -lt 300
 
-      - name: Save rendered MP4 artifact for inspection (7 days)
+      - name: Save rendered MP4 & thumbnail artifacts (7 days)
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: rdt-daily-video-${{ github.run_id }}
-          path: out/*.mp4
+          path: |
+            out/*.mp4
+            out/*.png
           retention-days: 7
           if-no-files-found: ignore
