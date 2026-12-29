@@ -2,6 +2,7 @@ name: Real Data Trading Daily Video Pipeline
 
 on:
   schedule:
+    # Runs daily at 12:00 UTC (5:30 PM IST) — ahead of US Post-Market
     - cron: '0 12 * * *'
   workflow_dispatch:
     inputs:
@@ -11,10 +12,10 @@ on:
         default: ''
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
-  render-and-upload:
+  render-and-publish:
     runs-on: ubuntu-latest
     timeout-minutes: 25
 
@@ -30,20 +31,58 @@ jobs:
       - name: Install FFmpeg and system fonts
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq ffmpeg fonts-dejavu-core
+          sudo apt-get install -y -qq ffmpeg fonts-dejavu-core jq
 
       - name: Install Python dependencies
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
-      - name: Render PRO animated video and upload to Google Drive
+      - name: Render PRO animated video and metadata
         env:
-          GDRIVE_SERVICE_ACCOUNT_JSON: ${{ secrets.GDRIVE_SERVICE_ACCOUNT_JSON }}
-          GDRIVE_FOLDER_ID: ${{ secrets.GDRIVE_FOLDER_ID || '1L6RZvwIE7MjMleAzjVfvvVaZEI2Ak3L8' }}
           TOPIC_OVERRIDE: ${{ github.event.inputs.topic_override }}
         run: |
           python render_and_upload.py
+
+      - name: Publish MP4 as GitHub Release asset and notify Make.com Webhook
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MAKE_WEBHOOK_URL: ${{ secrets.MAKE_WEBHOOK_URL }}
+        run: |
+          set -euo pipefail
+          META="out/metadata.json"
+          TITLE="$(jq -r '.title' "$META")"
+          DESC="$(jq -r '.description' "$META")"
+          MP4_FILE="$(jq -r '.mp4_path' "$META")"
+          FILE_NAME="$(jq -r '.filename' "$META")"
+          TAG="auto-$(date -u +%Y%m%d-%H%M%S)"
+
+          echo "Creating GitHub Release $TAG with $MP4_FILE ..."
+          gh release create "$TAG" "$MP4_FILE" \
+            --title "$TITLE" \
+            --notes "Automated Real Data Trading render ($FILE_NAME)"
+
+          VIDEO_URL="$(gh release view "$TAG" --json assets --jq '.assets[0].url')"
+          echo "Direct MP4 URL: $VIDEO_URL"
+
+          if [ -z "$MAKE_WEBHOOK_URL" ]; then
+            echo "WARN: MAKE_WEBHOOK_URL secret is empty — skipping webhook POST."
+            exit 0
+          fi
+
+          PAYLOAD="$(jq -n \
+            --arg title "$TITLE" \
+            --arg description "$DESC" \
+            --arg video_url "$VIDEO_URL" \
+            --arg filename "$FILE_NAME" \
+            '{title: $title, description: $description, video_url: $video_url, filename: $filename}')"
+
+          HTTP_CODE="$(curl -sS -o /tmp/make_resp.txt -w '%{http_code}' \
+            -X POST "$MAKE_WEBHOOK_URL" \
+            -H 'Content-Type: application/json' \
+            -d "$PAYLOAD")"
+          echo "Make.com webhook HTTP $HTTP_CODE: $(cat /tmp/make_resp.txt)"
+          test "$HTTP_CODE" -ge 200 -a "$HTTP_CODE" -lt 300
 
       - name: Save rendered MP4 artifact for inspection (7 days)
         if: always()
@@ -52,4 +91,4 @@ jobs:
           name: rdt-daily-video-${{ github.run_id }}
           path: out/*.mp4
           retention-days: 7
-          if-no-files-found: ignorename: Real Data Trading Daily Video Pipeline
+          if-no-files-found: ignore
