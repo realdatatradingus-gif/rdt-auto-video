@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """
-Real Data Trading — Zero-Touch Cloud Video Pipeline (GitHub Actions -> Release -> Make.com -> YouTube)
+Real Data Trading — Zero-Touch Cloud Video + Thumbnail Pipeline
+(GitHub Actions -> Release MP4 + Thumbnail PNG -> Make.com -> YouTube Public + Set Thumbnail)
 - Pulls real historical market data via yfinance (GLD, SPY, QQQ, TQQQ, EURUSD=X)
 - Computes verified 200-SMA crossover vs Buy & Hold backtest metrics
 - Generates crisp US-English neural voiceover (alternates Male / Female daily)
 - Renders Quant-Lab Pro animated 1280x720 18fps H.264 CRF 23 MP4 (zero static slides!)
-- Writes out/metadata.json for the workflow to attach to a GitHub Release & POST to Make.com.
+- Renders matching high-CTR 1280x720 PNG custom thumbnail (no avatars, no clutter!)
+- Writes out/metadata.json for the workflow to attach MP4 + PNG to a GitHub Release & POST to Make.com.
 """
 
 import asyncio
@@ -35,14 +37,13 @@ DISCLAIMER = (
 )
 
 TICKER_ROTATION = [
-    ("GLD", "Gold (GLD)", "Does the 200-Day Moving Average Beat Gold Buy & Hold?"),
-    ("SPY", "S&P 500 (SPY)", "200-Day Moving Average vs Buy & Hold on S&P 500"),
-    ("QQQ", "Nasdaq-100 (QQQ)", "What Actually Happens When You Time QQQ with the 200-SMA?"),
-    ("TQQQ", "3x Nasdaq (TQQQ)", "TQQQ vs QQQ: What a 200-Day Filter Changes"),
-    ("EURUSD=X", "EUR/USD", "Does Trend Following Still Work on EUR/USD?"),
+    ("GLD", "Gold (GLD)", "GOLD (GLD)", "Does the 200-Day Moving Average Beat Gold Buy & Hold?"),
+    ("SPY", "S&P 500 (SPY)", "S&P 500", "200-Day Moving Average vs Buy & Hold on S&P 500"),
+    ("QQQ", "Nasdaq-100 (QQQ)", "NASDAQ-100", "What Actually Happens When You Time QQQ with the 200-SMA?"),
+    ("TQQQ", "3x Nasdaq (TQQQ)", "3X TQQQ", "TQQQ vs QQQ: What a 200-Day Filter Changes"),
+    ("EURUSD=X", "EUR/USD", "EUR/USD", "Does Trend Following Still Work on EUR/USD?"),
 ]
 
-# Alternating A/B US-English neural voices (edge-tts, free)
 VOICES = [
     ("en-US-AndrewNeural", "RoundA_Male"),
     ("en-US-AvaNeural", "RoundB_Female"),
@@ -153,6 +154,63 @@ def build_description(label: str, data: dict) -> str:
     )
 
 
+def render_thumbnail(data: dict, short_label: str, out_png: Path) -> None:
+    """High-CTR 1280x720 Quant-Lab Pro thumbnail — clean, bold, zero avatars."""
+    img = Image.new("RGB", (W, H), BG)
+    d = ImageDraw.Draw(img)
+
+    for gx in range(0, W, 64):
+        d.line([(gx, 0), (gx, H)], fill=(15, 22, 36), width=1)
+    for gy in range(0, H, 64):
+        d.line([(0, gy), (W, gy)], fill=(15, 22, 36), width=1)
+
+    d.rectangle([0, 0, 14, H], fill=GOLD)
+
+    f_pill = load_font(30, True)
+    pill_text = f"{int(round(data['years']))}Y REAL DATA"
+    d.rounded_rectangle([W - 320, 44, W - 48, 112], radius=34, fill=PANEL, outline=CYAN, width=3)
+    d.text((W - 294, 60), pill_text, fill=CYAN, font=f_pill)
+
+    f_hero = load_font(112, True)
+    f_sub = load_font(66, True)
+    d.text((64, 52), short_label, fill=WHITE, font=f_hero)
+    d.text((68, 184), "200-SMA TEST", fill=GOLD, font=f_sub)
+
+    f_kpi_lbl = load_font(22, True)
+    f_kpi = load_font(44, True)
+    d.rounded_rectangle([64, 286, 368, 396], radius=16, fill=PANEL, outline=CYAN, width=3)
+    d.text((88, 300), "BUY & HOLD", fill=CYAN, font=f_kpi_lbl)
+    d.text((88, 330), f"${data['bh_final']:,}", fill=WHITE, font=f_kpi)
+
+    d.rounded_rectangle([388, 286, 692, 396], radius=16, fill=PANEL, outline=GREEN, width=3)
+    d.text((412, 300), "200-SMA RULE", fill=GREEN, font=f_kpi_lbl)
+    d.text((412, 330), f"${data['st_final']:,}", fill=WHITE, font=f_kpi)
+
+    bh = data["bh_curve"]
+    st = data["st_curve"]
+    max_val = max(max(bh), max(st)) * 1.08
+    min_val = min(min(bh), min(st)) * 0.92
+    x0, y0, cw, ch = 64, 428, W - 128, 240
+
+    def map_pt(i: int, val: float) -> tuple[float, float]:
+        x = x0 + (i / (len(bh) - 1)) * cw
+        y = y0 + ch - ((val - min_val) / max(1.0, (max_val - min_val))) * ch
+        return x, y
+
+    bh_pts = [map_pt(i, bh[i]) for i in range(len(bh))]
+    st_pts = [map_pt(i, st[i]) for i in range(len(st))]
+
+    d.line(bh_pts, fill=(0, 120, 160), width=14)
+    d.line(bh_pts, fill=CYAN, width=6)
+    d.line(st_pts, fill=(0, 130, 65), width=14)
+    d.line(st_pts, fill=GREEN, width=6)
+
+    d.ellipse([bh_pts[-1][0] - 11, bh_pts[-1][1] - 11, bh_pts[-1][0] + 11, bh_pts[-1][1] + 11], fill=CYAN)
+    d.ellipse([st_pts[-1][0] - 11, st_pts[-1][1] - 11, st_pts[-1][0] + 11, st_pts[-1][1] + 11], fill=GREEN)
+
+    img.save(str(out_png), format="PNG", optimize=True)
+
+
 async def synth_tts(text: str, voice: str, out_mp3: Path) -> None:
     import edge_tts
 
@@ -241,19 +299,16 @@ def render_video(data: dict, title: str, label: str, audio_path: Path, out_mp4: 
             img = Image.new("RGB", (W, H), BG)
             d = ImageDraw.Draw(img)
 
-            # Subtle scrolling grid background
             offset = int(t * 22) % 64
             for gx in range(-64, W + 64, 64):
                 d.line([(gx + offset, 0), (gx + offset, H)], fill=(15, 22, 36), width=1)
             for gy in range(0, H, 64):
                 d.line([(0, gy), (W, gy)], fill=(15, 22, 36), width=1)
 
-            # Top header bar
             d.rounded_rectangle([40, 28, W - 40, 118], radius=16, fill=PANEL, outline=GRID, width=2)
             d.text((68, 42), f"REAL DATA TRADING  •  {label.upper()}  •  {data['years']}Y BACKTEST", fill=CYAN, font=f_tag)
             d.text((68, 72), title[:62], fill=WHITE, font=f_title)
 
-            # Animated chart card
             cx0, cy0, cw, ch = 56, 152, 820, 470
             d.rounded_rectangle([40, 138, 900, 650], radius=18, fill=PANEL, outline=GRID, width=2)
             for k in range(5):
@@ -272,7 +327,6 @@ def render_video(data: dict, title: str, label: str, audio_path: Path, out_mp4: 
             d.text((cx0 + 12, cy0 - 2), "■ Buy & Hold", fill=CYAN, font=f_sm)
             d.text((cx0 + 180, cy0 - 2), "■ 200-Day SMA Filter", fill=GREEN, font=f_sm)
 
-            # Right KPI live rolling counter panel
             d.rounded_rectangle([922, 138, W - 40, 386], radius=18, fill=PANEL, outline=CYAN, width=2)
             d.text((948, 160), "BUY & HOLD ($10K)", fill=CYAN, font=f_tag)
             live_bh = int(bh[draw_n - 1])
@@ -287,7 +341,6 @@ def render_video(data: dict, title: str, label: str, audio_path: Path, out_mp4: 
             d.text((948, 548), f"CAGR: {data['st_cagr']}%", fill=GREEN if data["st_cagr"] >= 0 else RED, font=f_sub)
             d.text((948, 588), f"Max DD: {data['st_dd']}%  •  {data['switches']} sw", fill=GOLD, font=f_sm)
 
-            # Progress bar & footer
             d.rectangle([40, H - 36, W - 40, H - 24], fill=GRID)
             d.rectangle([40, H - 36, 40 + int((W - 80) * prog), H - 24], fill=CYAN)
             d.text((40, H - 62), f"Educational Backtest Only  •  Source: Yahoo Finance ({data['ticker']})", fill=MUTED, font=f_sm)
@@ -302,37 +355,44 @@ def render_video(data: dict, title: str, label: str, audio_path: Path, out_mp4: 
 
 def main() -> None:
     day_num = dt.date.today().toordinal()
-    ticker, label, default_title = TICKER_ROTATION[day_num % len(TICKER_ROTATION)]
+    ticker, label, short_label, default_title = TICKER_ROTATION[day_num % len(TICKER_ROTATION)]
     title = TOPIC_OVERRIDE if TOPIC_OVERRIDE else default_title
     voice, voice_tag = VOICES[day_num % len(VOICES)]
 
-    print(f"[1/4] Fetching {ticker} market data ({label}) | Voice: {voice} ({voice_tag})")
+    print(f"[1/5] Fetching {ticker} market data ({label}) | Voice: {voice} ({voice_tag})")
     data = fetch_backtest(ticker, years=10)
     print(f"      BH=${data['bh_final']:,} ({data['bh_cagr']}%) | SMA200=${data['st_final']:,} ({data['st_cagr']}%)")
 
     script = build_script(label, data)
     audio_path = OUT_DIR / "voice.mp3"
-    print("[2/4] Synthesizing neural US-English voiceover...")
+    print("[2/5] Synthesizing neural US-English voiceover...")
     asyncio.run(synth_tts(script, voice, audio_path))
 
     safe_title = "".join(ch for ch in title if ch.isalnum() or ch in (" ", "-", "_")).strip()
     mp4_path = OUT_DIR / f"{safe_title}.mp4"
-    print(f"[3/4] Rendering Quant-Lab Pro MP4 -> {mp4_path.name}")
+    thumb_path = OUT_DIR / "thumbnail.png"
+
+    print(f"[3/5] Rendering Quant-Lab Pro MP4 -> {mp4_path.name}")
     render_video(data, title, label, audio_path, mp4_path)
-    size_mb = mp4_path.stat().st_size / (1024 * 1024)
-    print(f"      Rendered {size_mb:.2f} MB OK")
+    print(f"      Rendered {mp4_path.stat().st_size / (1024 * 1024):.2f} MB OK")
+
+    print(f"[4/5] Rendering high-CTR 1280x720 thumbnail -> {thumb_path.name}")
+    render_thumbnail(data, short_label, thumb_path)
+    print(f"      Thumbnail {thumb_path.stat().st_size / 1024:.1f} KB OK")
 
     meta = {
         "title": title,
         "description": build_description(label, data),
         "filename": mp4_path.name,
         "mp4_path": str(mp4_path),
+        "thumb_path": str(thumb_path),
+        "thumb_filename": thumb_path.name,
         "ticker": ticker,
         "voice_tag": voice_tag,
     }
     meta_path = OUT_DIR / "metadata.json"
     meta_path.write_text(json.dumps(meta, indent=2), encoding="utf-8")
-    print(f"[4/4] Saved metadata -> {meta_path}")
+    print(f"[5/5] Saved metadata -> {meta_path}")
 
 
 if __name__ == "__main__":
