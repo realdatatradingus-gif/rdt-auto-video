@@ -1,0 +1,55 @@
+name: Real Data Trading Daily Video Pipeline
+
+on:
+  schedule:
+    - cron: '0 12 * * *'
+  workflow_dispatch:
+    inputs:
+      topic_override:
+        description: 'Optional custom title/topic (leave blank for automatic rotation)'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  render-and-upload:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install FFmpeg and system fonts
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg fonts-dejavu-core
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Render PRO animated video and upload to Google Drive
+        env:
+          GDRIVE_SERVICE_ACCOUNT_JSON: ${{ secrets.GDRIVE_SERVICE_ACCOUNT_JSON }}
+          GDRIVE_FOLDER_ID: ${{ secrets.GDRIVE_FOLDER_ID || '1L6RZvwIE7MjMleAzjVfvvVaZEI2Ak3L8' }}
+          TOPIC_OVERRIDE: ${{ github.event.inputs.topic_override }}
+        run: |
+          python render_and_upload.py
+
+      - name: Save rendered MP4 artifact for inspection (7 days)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rdt-daily-video-${{ github.run_id }}
+          path: out/*.mp4
+          retention-days: 7
+          if-no-files-found: ignorename: Real Data Trading Daily Video Pipeline
