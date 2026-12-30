@@ -1,1 +1,100 @@
+name: Real Data Trading Daily Short Pipeline
 
+on:
+  schedule:
+    # Runs daily at 04:30 UTC (10:00 AM IST) — morning Short push!
+    - cron: '30 4 * * *'
+  workflow_dispatch:
+    inputs:
+      topic_override:
+        description: 'Optional custom Short title (leave blank for automatic rotation)'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  render-and-publish-short:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install FFmpeg and system fonts
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg fonts-dejavu-core jq
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Render 9:16 Short MP4, vertical thumbnail, and metadata
+        env:
+          TOPIC_OVERRIDE: ${{ github.event.inputs.topic_override }}
+        run: |
+          python render_short.py
+
+      - name: Publish Short MP4 + Thumbnail as GitHub Release assets and notify Make.com Webhook
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MAKE_WEBHOOK_URL: ${{ secrets.MAKE_WEBHOOK_URL }}
+        run: |
+          set -euo pipefail
+          META="out/short_metadata.json"
+          TITLE="$(jq -r '.title' "$META")"
+          DESC="$(jq -r '.description' "$META")"
+          MP4_FILE="$(jq -r '.mp4_path' "$META")"
+          THUMB_FILE="$(jq -r '.thumb_path' "$META")"
+          FILE_NAME="$(jq -r '.filename' "$META")"
+          TAG="short-$(date -u +%Y%m%d-%H%M%S)"
+
+          echo "Creating GitHub Release $TAG with $MP4_FILE and $THUMB_FILE ..."
+          gh release create "$TAG" "$MP4_FILE" "$THUMB_FILE" \
+            --title "$TITLE" \
+            --notes "Automated Real Data Trading Short render ($FILE_NAME)"
+
+          VIDEO_URL="$(gh release view "$TAG" --json assets --jq '.assets[] | select(.name | endswith(".mp4")) | .url')"
+          THUMB_URL="$(gh release view "$TAG" --json assets --jq '.assets[] | select(.name | endswith(".png")) | .url')"
+          echo "Direct Short MP4 URL: $VIDEO_URL"
+          echo "Direct Short Thumbnail URL: $THUMB_URL"
+
+          if [ -z "$MAKE_WEBHOOK_URL" ]; then
+            echo "WARN: MAKE_WEBHOOK_URL secret is empty — skipping webhook POST."
+            exit 0
+          fi
+
+          PAYLOAD="$(jq -n \
+            --arg title "$TITLE" \
+            --arg description "$DESC" \
+            --arg video_url "$VIDEO_URL" \
+            --arg thumb_url "$THUMB_URL" \
+            --arg filename "$FILE_NAME" \
+            '{title: $title, description: $description, video_url: $video_url, thumb_url: $thumb_url, filename: $filename}')"
+
+          HTTP_CODE="$(curl -sS -o /tmp/make_resp.txt -w '%{http_code}' \
+            -X POST "$MAKE_WEBHOOK_URL" \
+            -H 'Content-Type: application/json' \
+            -d "$PAYLOAD")"
+          echo "Make.com webhook HTTP $HTTP_CODE: $(cat /tmp/make_resp.txt)"
+          test "$HTTP_CODE" -ge 200 -a "$HTTP_CODE" -lt 300
+
+      - name: Save Short MP4 & thumbnail artifacts (7 days)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rdt-daily-short-${{ github.run_id }}
+          path: |
+            out/SHORT_*.mp4
+            out/short_thumbnail.png
+          retention-days: 7
+          if-no-files-found: ignore
