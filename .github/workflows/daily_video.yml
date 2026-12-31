@@ -17,7 +17,7 @@ permissions:
 jobs:
   render-and-publish:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 45
 
     steps:
       - name: Checkout repository
@@ -56,6 +56,7 @@ jobs:
           MP4_FILE="$(jq -r '.mp4_path' "$META")"
           THUMB_FILE="$(jq -r '.thumb_path' "$META")"
           FILE_NAME="$(jq -r '.filename' "$META")"
+          TAGS="$(jq -c '.tags // []' "$META")"
           TAG="auto-$(date -u +%Y%m%d-%H%M%S)"
 
           echo "Creating GitHub Release $TAG with $MP4_FILE and $THUMB_FILE ..."
@@ -79,7 +80,8 @@ jobs:
             --arg video_url "$VIDEO_URL" \
             --arg thumb_url "$THUMB_URL" \
             --arg filename "$FILE_NAME" \
-            '{title: $title, description: $description, video_url: $video_url, thumb_url: $thumb_url, filename: $filename}')"
+            --argjson tags "$TAGS" \
+            '{title: $title, description: $description, video_url: $video_url, thumb_url: $thumb_url, filename: $filename, tags: $tags}')"
 
           HTTP_CODE="$(curl -sS -o /tmp/make_resp.txt -w '%{http_code}' \
             -X POST "$MAKE_WEBHOOK_URL" \
