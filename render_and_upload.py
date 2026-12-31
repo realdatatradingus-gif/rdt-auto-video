@@ -364,8 +364,8 @@ def fetch_backtest(cfg: dict) -> dict:
     }
 
 
-def build_script(data: dict) -> str:
-    """~1,400 spoken words (~8.5–9.5 min @ edge-tts +2%), STRICT NO-SPOILER until Scene 9."""
+def build_scenes(data: dict) -> list[str]:
+    """9 exact audio-locked scenes (~1,620 spoken words = ~9.8–10.2 min @ edge-tts +2%), STRICT NO-SPOILER until Scene 9."""
     better_ret = "simple Buy and Hold" if data["bh_final"] >= data["st_final"] else f"the {data['hero']} rule"
     dd_diff = round(abs(data["bh_dd"]) - abs(data["st_dd"]), 1)
     if dd_diff > 0:
@@ -416,7 +416,7 @@ def build_script(data: dict) -> str:
     gap = abs(data["bh_final"] - data["st_final"])
     gap_note = f"That is a massive {gap:,} dollar gap between the two accounts." if gap >= 1000 else f"The final gap came down to just {gap:,} dollars."
 
-    return (
+    return [
         # SCENE 1: Open-Loop Hook (NO SPOILERS)
         f"{data['hook_myth']} {data['hook_question']} "
         f"Most clips on social media stop at one cherry-picked chart and call it proof. "
@@ -425,6 +425,7 @@ def build_script(data: dict) -> str:
         f"We are locking the final ten-thousand-dollar scorecard until the very end of the video, because the real lesson lives in how this system breaks when markets stop cooperating. "
         f"Quick note before we begin: this is pure historical research and education, never financial advice. "
 
+        ,
         # SCENE 2: Exact Rules
         f"First, let's lock down the exact rulebook so there is zero room for hindsight cheating. "
         f"Our entry trigger is straightforward: {data['entry']}. "
@@ -434,6 +435,7 @@ def build_script(data: dict) -> str:
         f"We call that zero-lookahead execution. If a candle flips green at 4 PM, you do not magically collect today's rally — you step in tomorrow, "
         f"with full exposure to every fake breakout, every gap down, and every slow grinding whipsaw over the entire {data['years']} year span. "
 
+        ,
         # SCENE 3: Equity Race Tension (paused at 72%)
         f"Now watch both ten-thousand-dollar accounts leave the starting line together. "
         f"Notice how calmly simple Buy and Hold rides the full wave — it stays invested one hundred percent of the time, zero decisions, zero hesitation. "
@@ -443,6 +445,7 @@ def build_script(data: dict) -> str:
         f"Wait until you see what happens when a violent rally kicks off while a lagging rule is still trapped on the sidelines. "
         f"I am freezing the race right here before the finish line, because the ending balance means nothing until you inspect the pain, the crash years, the cross-market test, and the fee drag. "
 
+        ,
         # SCENE 4: Drawdown Pain
         f"Take a hard look at the underwater drawdown chart. This is the single visual most strategy sellers quietly leave out of their videos. "
         f"Anyone can brag about an upward sloping equity curve after the fact, but drawdown measures the emotional nightmare of living through it in real time. "
@@ -452,6 +455,7 @@ def build_script(data: dict) -> str:
         f"{dd_story} "
         f"Remember that distinction: a rule can trail on raw profits and still feel far easier for a nervous human to hold during a full-blown panic. "
 
+        ,
         # SCENE 5: Year-by-Year Crash vs Melt-Up
         f"Now let's zoom into each calendar year across the last {data['total_years_shown']} years, side by side. "
         f"Two extreme years expose almost everything you need to know about trend and timing indicators. "
@@ -463,6 +467,7 @@ def build_script(data: dict) -> str:
         f"That is the classic tradeoff baked into almost every mechanical filter: it tries to cut off the left tail of devastating losses, "
         f"and in return it often gives up chunks of the explosive rebound months that compound long-term wealth. "
 
+        ,
         # SCENE 6: 3-Market Cross-Test (REAL multi-asset analysis!)
         f"Now let's run the test that instantly destroys overfitted trading strategies: the three-market cross-test. "
         f"If a rule genuinely captures human psychology or market momentum, it should behave sensibly across more than one ticker — not just look great on the single index you picked. "
@@ -473,6 +478,7 @@ def build_script(data: dict) -> str:
         f"broad indexes grind upward with occasional deep bears, and defensive commodities can chop sideways for years before suddenly breaking out. "
         f"A rule that looks like genius on one asset can turn into a slow whipsaw tax on another. "
 
+        ,
         # SCENE 7: Real-World Friction & Slippage Stress Test
         f"Every strategy metric you see today already deducts a realistic ten basis points per switch leg for estimated spread and slippage — unlike fantasy zero-cost YouTube backtests. Note that taxes, overnight swap fees, and leveraged margin borrowing are excluded on daily ETF data, so real costs can run even higher. "
         f"Real brokerage accounts do not work like that. Every time a rule flashes a signal and flips from cash to stocks or back again, you pay the invisible toll of bid-ask spreads and execution delay. "
@@ -481,6 +487,7 @@ def build_script(data: dict) -> str:
         f"Push that friction to twenty-five basis points — which happens fast in volatile crashes or wider-spread ETFs — and the annual drag grows to {drag_2} percentage points per year. "
         f"That might sound tiny for a single afternoon, but compounded silently across fifteen years of switching, even a fraction of a percent eats thousands of real dollars right out of your account — and remember, short-term capital gains taxes in a taxable account would cut even deeper. "
 
+        ,
         # SCENE 8: Parameter Sensitivity Sweep
         f"Before unlocking our final scorecard, there is one more trap to expose: parameter curve-fitting. "
         f"Online educators love showing the exact textbook setting that happened to shine over the last decade. "
@@ -489,6 +496,7 @@ def build_script(data: dict) -> str:
         f"Between the faster and slower variations alone, the gap in net annual growth rate was {p_spread} percentage points. "
         f"A tight spread suggests a stable underlying behavior — while a wide spread warns that small tweaks can radically swing your long-term outcome depending on which market decade you happen to live through. "
 
+        ,
         # SCENE 9: Final Climax & Scorecard Reveal
         f"Alright — we have walked through the myth, the zero-lookahead rules, the equity tension, the worst drawdowns, the calendar-year extremes, the three-market cross-test, real-world friction, and parameter sensitivity. "
         f"Now it is finally time to unlock the ten-thousand-dollar scorecard on {data['label']} and settle the bet. "
@@ -500,7 +508,11 @@ def build_script(data: dict) -> str:
         f"If a rule cuts your stress enough to stop you from panic-selling at the bottom, that lower drawdown has real human value — even when it trails Buy and Hold on paper. "
         f"Just make sure you never trust a single screenshot. Demand full-cycle backtests, realistic fees, and cross-market proof before putting a dollar at risk. "
         f"Subscribe to Real Data Trading for the next viral trading strategy put through this exact institutional stress test."
-    )
+    ]
+
+
+def build_script(data: dict) -> str:
+    return " ".join(build_scenes(data))
 
 
 def build_description(data: dict) -> str:
@@ -575,6 +587,24 @@ async def synth_tts(text: str, voice: str, out_mp3: Path) -> None:
     await edge_tts.Communicate(text=text, voice=voice, rate="+2%").save(str(out_mp3))
 
 
+async def synth_scenes_audio(scenes: list[str], voice: str, out_mp3: Path) -> list[float]:
+    """Synthesize each scene separately, measure exact duration via ffprobe, and concat cleanly (0ms scene drift)."""
+    seg_paths: list[Path] = []
+    durations: list[float] = []
+    for i, text in enumerate(scenes):
+        seg = OUT_DIR / f"_scene_{i}.mp3"
+        await synth_tts(text, voice, seg)
+        seg_paths.append(seg)
+        durations.append(get_duration(seg))
+    list_file = OUT_DIR / "_concat_list.txt"
+    list_file.write_text("\n".join(f"file '{sp.resolve()}'" for sp in seg_paths), encoding="utf-8")
+    subprocess.check_call([
+        "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(list_file),
+        "-c:a", "libmp3lame", "-q:a", "2", str(out_mp3),
+    ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return durations
+
+
 def get_duration(media_path: Path) -> float:
     return float(subprocess.check_output(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", str(media_path)], text=True).strip())
 
@@ -607,9 +637,31 @@ def draw_radar_dot(d: ImageDraw.ImageDraw, x: float, y: float, col: tuple, t: fl
     d.ellipse([x - 7, y - 7, x + 7, y + 7], fill=col)
 
 
-def render_video(data: dict, audio_path: Path, out_mp4: Path) -> None:
+def render_video(data: dict, audio_path: Path, out_mp4: Path, scene_durations: list[float] | None = None) -> None:
     duration = get_duration(audio_path)
     total_frames = max(1, int(math.ceil(duration * FPS)))
+    # Compute exact cumulative scene start times from per-scene audio (0ms drift!)
+    if scene_durations and len(scene_durations) == 9:
+        scene_durs = scene_durations
+        total_sd = sum(scene_durs)
+        # Scale trivially only if concat rounding differs by >0.05s
+        if total_sd > 0.1:
+            scene_durs = [d * (duration / total_sd) for d in scene_durs]
+    else:
+        default_fracs = [0.08, 0.08, 0.14, 0.12, 0.13, 0.13, 0.11, 0.065, 0.145]
+        scene_durs = [f * duration for f in default_fracs]
+    scene_starts = []
+    acc = 0.0
+    for d_s in scene_durs:
+        scene_starts.append(acc)
+        acc += d_s
+
+    def get_scene(t_sec: float) -> tuple[int, float, float]:
+        for idx_sc in range(8, -1, -1):
+            if t_sec >= scene_starts[idx_sc]:
+                local_t = t_sec - scene_starts[idx_sc]
+                return idx_sc, local_t, max(0.1, scene_durs[idx_sc])
+        return 0, t_sec, max(0.1, scene_durs[0])
     fonts = {
         "tag": load_font(22, True), "sm": load_font(20, False), "sub": load_font(26, False),
         "h1": load_font(62, True), "h2": load_font(42, True), "big": load_font(54, True),
@@ -636,10 +688,10 @@ def render_video(data: dict, audio_path: Path, out_mp4: Path) -> None:
             img = Image.new("RGB", (W, H), BG)
             d = ImageDraw.Draw(img)
 
-            if prog < 0.08:
-                # SCENE 1: Open-Loop Myth Hook (no spoilers)
-                sp = prog / 0.08
-                e_in = ease_out_cubic(sp * 3.5)
+            scene_idx, local_t, sc_dur = get_scene(t)
+            if scene_idx == 0:
+                # SCENE 1: Open-Loop Myth Hook (SNAPPY 0.45s snap-in, zero lag!)
+                e_in = ease_out_cubic(local_t / 0.45)
                 sl, sr = int((1.0 - e_in) * -90), int((1.0 - e_in) * 90)
                 draw_chrome(d, t, prog, "1/9  THE MYTH", data, fonts)
                 d.text((64, 128), f"{data['hero']} — {data['years']}Y DEEP TEST", fill=GOLD, font=fonts["h2"])
@@ -659,37 +711,35 @@ def render_video(data: dict, audio_path: Path, out_mp4: Path) -> None:
                 d.rectangle([scan_x, 516, scan_x + 80, 618], fill=(42, 34, 18))
                 d.text((98, 548), "FINAL $10,000 SCORECARD LOCKED UNTIL CHAPTER 9", fill=GOLD, font=fonts["sub"])
 
-            elif prog < 0.16:
-                # SCENE 2: Exact Rules
-                sp = (prog - 0.08) / 0.08
+            elif scene_idx == 1:
+                # SCENE 2: Exact Rules (SNAPPY 0.0s / 0.45s / 0.9s stagger!)
                 draw_chrome(d, t, prog, "2/9  EXACT RULES", data, fonts)
                 cards = [
                     ("1. ENTRY RULE", data["entry"], GREEN, 130, 0.0),
-                    ("2. EXIT RULE", data["exit"], RED, 306, 0.22),
-                    ("3. ZERO-LOOKAHEAD EXECUTION", "Signal at close → applied to next day return (shift 1).", CYAN, 482, 0.44),
+                    ("2. EXIT RULE", data["exit"], RED, 306, 0.45),
+                    ("3. ZERO-LOOKAHEAD EXECUTION", "Signal at close → applied to next day return (shift 1).", CYAN, 482, 0.90),
                 ]
-                for idx_c, (heading, body, col, y0, delay) in enumerate(cards):
-                    cp = ease_out_cubic((sp - delay) * 3.5)
+                for idx_c, (heading, body, col, y0, delay_s) in enumerate(cards):
+                    cp = ease_out_cubic((local_t - delay_s) / 0.35)
                     if cp <= 0.01:
                         continue
                     ox = int((1.0 - cp) * 140)
                     d.rounded_rectangle([64 + ox, y0, W - 64 + ox, y0 + 138], radius=18, fill=PANEL, outline=col, width=3)
                     d.text((98 + ox, y0 + 22), heading, fill=col, font=fonts["card_lbl"])
                     d.text((98 + ox, y0 + 66), body[:76], fill=WHITE, font=fonts["sub"])
-                    if idx_c < 2 and sp > delay + 0.18:
+                    if idx_c < 2 and local_t > delay_s + 0.25:
                         ay = y0 + 140 + int(pulse(t, 6.0) * 12)
                         d.polygon([(632, ay), (648, ay), (640, ay + 12)], fill=GOLD)
 
-            elif prog < 0.30:
-                # SCENE 3: Equity Race (paused at 72%)
-                sp = (prog - 0.16) / 0.14
+            elif scene_idx == 2:
+                # SCENE 3: Equity Race (SNAPPY 6.0s race draw, live pulsing tension after!)
                 draw_chrome(d, t, prog, "3/9  MID-RACE TENSION", data, fonts)
                 cx0, cy0, cw, ch = 56, 132, 810, 504
                 d.rounded_rectangle([36, 118, 888, 650], radius=18, fill=PANEL, outline=GRID, width=2)
                 for k in range(5):
                     gy = cy0 + int(ch * k / 4)
                     d.line([(cx0, gy), (cx0 + cw, gy)], fill=GRID, width=1)
-                dn = max(2, min(cutoff, int(ease_out_cubic(sp * 1.1) * cutoff)))
+                dn = max(2, min(cutoff, int(ease_out_cubic(local_t / 6.0) * cutoff)))
                 bh_pts = [(cx0 + (i / (len(bh) - 1)) * cw, cy0 + ch - ((bh[i] - min_eq) / max(1.0, max_eq - min_eq)) * (ch - 30) - 10) for i in range(dn)]
                 st_pts = [(cx0 + (i / (len(st) - 1)) * cw, cy0 + ch - ((st[i] - min_eq) / max(1.0, max_eq - min_eq)) * (ch - 30) - 10) for i in range(dn)]
                 d.line([(bh_pts[-1][0], cy0), (bh_pts[-1][0], cy0 + ch)], fill=(45, 70, 96), width=2)
@@ -712,9 +762,8 @@ def render_video(data: dict, audio_path: Path, out_mp4: Path) -> None:
                 d.text((936, 542), f"Time in: {data['time_in']}%", fill=MUTED, font=fonts["sub"])
                 d.text((936, 584), f"Switches: {data['switches']} total", fill=GOLD, font=fonts["sm"])
 
-            elif prog < 0.42:
-                # SCENE 4: Drawdown Pain
-                sp = (prog - 0.30) / 0.12
+            elif scene_idx == 3:
+                # SCENE 4: Drawdown Pain (SNAPPY 5.5s crash draw!)
                 draw_chrome(d, t, prog, "4/9  PAIN TEST (DRAWDOWN)", data, fonts)
                 cx0, cy0, cw, ch = 56, 140, W - 112, 420
                 d.rounded_rectangle([36, 118, W - 36, 650], radius=18, fill=PANEL, outline=RED, width=2)
@@ -723,7 +772,7 @@ def render_video(data: dict, audio_path: Path, out_mp4: Path) -> None:
                     gy = cy0 + int(ch * k / 4)
                     d.line([(cx0, gy), (cx0 + cw, gy)], fill=GRID, width=1)
                     d.text((cx0 + 6, gy - 22), f"{round(min_dd * k / 4, 0):.0f}%", fill=MUTED, font=fonts["sm"])
-                dn = max(2, int(min(1.0, sp * 1.15) * len(bh_dd)))
+                dn = max(2, int(ease_out_cubic(local_t / 5.5) * len(bh_dd)))
                 b_pts = [(cx0 + (i / (len(bh_dd) - 1)) * cw, cy0 + (bh_dd[i] / min_dd) * ch) for i in range(dn)]
                 s_pts = [(cx0 + (i / (len(st_dd) - 1)) * cw, cy0 + (st_dd[i] / min_dd) * ch) for i in range(dn)]
                 d.line(b_pts, fill=RED, width=4)
@@ -736,9 +785,8 @@ def render_video(data: dict, audio_path: Path, out_mp4: Path) -> None:
                 d.text((cx0 + 18, 590), f"■ Buy & Hold Max Crash: {data['bh_dd']}%", fill=RED, font=fonts["sub"])
                 d.text((cx0 + 540, 590), f"■ {data['hero']} Max Crash: {data['st_dd']}%", fill=GREEN, font=fonts["sub"])
 
-            elif prog < 0.55:
-                # SCENE 5: Year-by-Year Bars
-                sp = (prog - 0.42) / 0.13
+            elif scene_idx == 4:
+                # SCENE 5: Year-by-Year Bars (SNAPPY 3.2s wave across!)
                 draw_chrome(d, t, prog, "5/9  CRASH vs MELT-UP YEARS", data, fonts)
                 d.rounded_rectangle([36, 118, W - 36, 650], radius=18, fill=PANEL, outline=GRID, width=2)
                 yrs, ab, ast = data["years_labels"], data["annual_bh"], data["annual_st"]
@@ -748,7 +796,7 @@ def render_video(data: dict, audio_path: Path, out_mp4: Path) -> None:
                 d.line([(68, mid_y), (W - 68, mid_y)], fill=WHITE, width=2)
                 slot_w = (W - 140) / max(1, n)
                 for i in range(n):
-                    bp = ease_out_cubic((sp - (i / n) * 0.55) * 3.2)
+                    bp = ease_out_cubic((local_t - i * 0.18) / 0.45)
                     if bp <= 0.01:
                         continue
                     bx, bw = 76 + i * slot_w, max(8, int(slot_w * 0.34))
@@ -758,13 +806,12 @@ def render_video(data: dict, audio_path: Path, out_mp4: Path) -> None:
                     d.text((bx, 608), yrs[i][2:], fill=GOLD if yrs[i] in (data["worst_year"], data["best_year"]) else MUTED, font=fonts["sm"])
                 d.text((76, 138), f"Worst ({data['worst_year']}): BH {data['worst_bh']}% vs Rule {data['worst_st']}%   |   Best ({data['best_year']}): BH {data['best_bh']}% vs Rule {data['best_st']}%", fill=GOLD, font=fonts["sm"])
 
-            elif prog < 0.68:
-                # SCENE 6: NEW — 3-Market Cross-Test
-                sp = (prog - 0.55) / 0.13
+            elif scene_idx == 5:
+                # SCENE 6: 3-Market Cross-Test (SNAPPY 0.0s / 0.4s / 0.8s snap-in!)
                 draw_chrome(d, t, prog, "6/9  3-MARKET CROSS-TEST", data, fonts)
                 d.text((64, 128), "DOES THIS RULE WORK ACROSS DIFFERENT MARKETS?", fill=GOLD, font=fonts["h2"])
                 for i, cr in enumerate(data["cross_results"]):
-                    cp = ease_out_cubic((sp - i * 0.16) * 3.5)
+                    cp = ease_out_cubic((local_t - i * 0.40) / 0.35)
                     if cp <= 0.01:
                         continue
                     x0 = 64 + i * 392
@@ -785,14 +832,13 @@ def render_video(data: dict, audio_path: Path, out_mp4: Path) -> None:
                         d.text((x0 + 28, 464 + oy), f"Switches: {cr['switches']}", fill=MUTED, font=fonts["sm"])
                         d.text((x0 + 28, 506 + oy), "BEAT BH" if cr["beat_ret"] else "LAGGED BH", fill=col, font=fonts["card_lbl"])
 
-            elif prog < 0.79:
-                # SCENE 7: NEW — Fee / Slippage Friction Stress Test
-                sp = (prog - 0.68) / 0.11
+            elif scene_idx == 6:
+                # SCENE 7: Fee / Slippage Friction Stress Test (SNAPPY 0.0s / 0.45s / 0.9s!)
                 draw_chrome(d, t, prog, "7/9  REAL FEE & SLIPPAGE DRAG", data, fonts)
                 d.text((64, 128), f"HOW {data['switches']} SWITCHES ERODE RETURNS", fill=GOLD, font=fonts["h2"])
                 max_c = max(max(f["cagr"] for f in data["fee_results"]), 1.0) * 1.25
                 for i, fr in enumerate(data["fee_results"]):
-                    bp = ease_out_cubic((sp - i * 0.18) * 3.2)
+                    bp = ease_out_cubic((local_t - i * 0.45) / 0.55)
                     if bp <= 0.01:
                         continue
                     y0 = 214 + i * 138
@@ -803,13 +849,12 @@ def render_video(data: dict, audio_path: Path, out_mp4: Path) -> None:
                     d.rectangle([390, y0 + 30, 390 + bar_w, y0 + 78], fill=col)
                     d.text((406 + bar_w, y0 + 38), f"{fr['cagr']}%  (Sh {fr['sharpe']})", fill=WHITE, font=fonts["sm"])
 
-            elif prog < 0.855:
-                # SCENE 8: Parameter Sensitivity Sweep (Default card locked until Ch. 9!)
-                sp = (prog - 0.79) / 0.065
+            elif scene_idx == 7:
+                # SCENE 8: Parameter Sensitivity Sweep (SNAPPY 0.0s / 0.4s / 0.8s!)
                 draw_chrome(d, t, prog, "8/9  PARAMETER SENSITIVITY", data, fonts)
                 d.text((64, 128), "LUCKY SETTING OR REAL EDGE?", fill=GOLD, font=fonts["h2"])
                 for i, pr in enumerate(data["param_results"]):
-                    cp = ease_out_cubic((sp - i * 0.16) * 3.5)
+                    cp = ease_out_cubic((local_t - i * 0.40) / 0.35)
                     if cp <= 0.01:
                         continue
                     x0 = 64 + i * 392
@@ -829,8 +874,7 @@ def render_video(data: dict, audio_path: Path, out_mp4: Path) -> None:
                         d.text((x0 + 26, 500 + oy), f"Switches: {pr['switches']}", fill=MUTED, font=fonts["sm"])
 
             else:
-                # SCENE 9: Final Climax & Scorecard Reveal (synced to voiceover ~85.5%)
-                sp = (prog - 0.855) / 0.145
+                # SCENE 9: Final Climax & Scorecard Reveal (0ms drift, SNAPPY 0.35s row cascade, Winner at 2.6s!)
                 draw_chrome(d, t, prog, "9/9  FINAL REVEAL & SCORECARD", data, fonts)
                 rows = [
                     ("Ending Value ($10K)", f"${data['bh_final']:,}", f"${data['st_final']:,}"),
@@ -845,7 +889,7 @@ def render_video(data: dict, audio_path: Path, out_mp4: Path) -> None:
                 d.text((540, 152), "BUY & HOLD", fill=CYAN, font=fonts["card_lbl"])
                 d.text((870, 152), data["hero"], fill=GREEN, font=fonts["card_lbl"])
                 for idx_r, (k_txt, b_txt, s_txt) in enumerate(rows):
-                    rp = ease_out_cubic((sp - idx_r * 0.08) * 5.0)
+                    rp = ease_out_cubic((local_t - idx_r * 0.35) / 0.30)
                     if rp <= 0.01:
                         continue
                     rx = int((1.0 - rp) * 60)
@@ -854,7 +898,7 @@ def render_video(data: dict, audio_path: Path, out_mp4: Path) -> None:
                     d.text((108 + rx, ry), k_txt, fill=WHITE, font=fonts["sub"])
                     d.text((540 + rx, ry), b_txt, fill=CYAN, font=fonts["sub"])
                     d.text((870 + rx, ry), s_txt, fill=GREEN, font=fonts["sub"])
-                if sp > 0.45:
+                if local_t > 2.6:
                     winner = "BUY & HOLD" if data["bh_final"] >= data["st_final"] else data["hero"]
                     d.rounded_rectangle([64, 560, W - 64, 646], radius=16, fill=(14, 28, 22), outline=GOLD, width=2 + (3 if pulse(t, 6.0) > 0.5 else 0))
                     d.text((98, 588), f"DOLLAR WINNER: {winner}   •   SUBSCRIBE FOR DAILY DEEP TESTS", fill=GOLD, font=fonts["sub"])
@@ -877,17 +921,18 @@ def main() -> None:
     data = fetch_backtest(cfg)
     print(f"      BH=${data['bh_final']:,} ({data['bh_cagr']}%) | {data['hero']}=${data['st_final']:,} ({data['st_cagr']}%)")
 
-    script = build_script(data)
+    scenes = build_scenes(data)
     audio_path = OUT_DIR / "voice.mp3"
-    print(f"[2/5] Synthesizing 9-scene Storyline v3 voiceover ({len(script.split())} words)...")
-    asyncio.run(synth_tts(script, voice, audio_path))
+    print(f"[2/5] Synthesizing 9 audio-locked scenes ({sum(len(s.split()) for s in scenes)} words)...")
+    scene_durations = asyncio.run(synth_scenes_audio(scenes, voice, audio_path))
+    print(f"      Exact scene durations (s): {[round(x, 1) for x in scene_durations]}")
 
     safe_title = "".join(ch for ch in title if ch.isalnum() or ch in (" ", "-", "_")).strip() or f"{cfg['id']}_video"
     mp4_path = OUT_DIR / f"{safe_title}.mp4"
     thumb_path = OUT_DIR / "thumbnail.png"
 
-    print(f"[3/5] Rendering 9-scene animated MP4 -> {mp4_path.name}")
-    render_video(data, audio_path, mp4_path)
+    print(f"[3/5] Rendering snappy 0ms-sync animated MP4 -> {mp4_path.name}")
+    render_video(data, audio_path, mp4_path, scene_durations=scene_durations)
     print(f"      Rendered {mp4_path.stat().st_size / (1024 * 1024):.2f} MB OK")
 
     print(f"[4/5] Rendering Thumbnail v3 -> {thumb_path.name}")
