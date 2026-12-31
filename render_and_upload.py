@@ -32,6 +32,7 @@ OUT_DIR = Path("out")
 OUT_DIR.mkdir(parents=True, exist_ok=True)
 
 TOPIC_OVERRIDE = os.environ.get("TOPIC_OVERRIDE", "").strip()
+BASE_FEE = 0.001  # 0.10% (10 bps) realistic default friction per switch leg
 
 DISCLAIMER = (
     "DISCLAIMER:\n"
@@ -44,6 +45,7 @@ DISCLAIMER = (
 STRATEGY_ROTATION = [
     {
         "id": "golden_cross",
+        "tags": ["golden cross", "50 day moving average", "200 day moving average", "spy backtest", "s&p 500", "buy and hold", "trading strategy", "real data trading"],
         "ticker": "SPY",
         "cross_tickers": ["SPY", "QQQ", "GLD"],
         "label": "S&P 500 (SPY)",
@@ -66,6 +68,7 @@ STRATEGY_ROTATION = [
     },
     {
         "id": "rsi_mean_rev",
+        "tags": ["rsi strategy", "rsi 14", "qqq backtest", "nasdaq 100", "mean reversion", "algorithmic trading", "trading backtest", "real data trading"],
         "ticker": "QQQ",
         "cross_tickers": ["QQQ", "SPY", "GLD"],
         "label": "Nasdaq-100 (QQQ)",
@@ -88,6 +91,7 @@ STRATEGY_ROTATION = [
     },
     {
         "id": "tqqq_sma200",
+        "tags": ["tqqq", "tqqq strategy", "200 day moving average", "leveraged etf", "qqq", "nasdaq 100", "crash protection", "real data trading"],
         "ticker": "TQQQ",
         "cross_tickers": ["TQQQ", "QQQ", "SPY"],
         "label": "3x Nasdaq (TQQQ)",
@@ -110,6 +114,7 @@ STRATEGY_ROTATION = [
     },
     {
         "id": "gold_sma200",
+        "tags": ["gold trading", "gld", "xauusd", "200 day moving average", "gold strategy", "buy and hold", "quantitative trading", "real data trading"],
         "ticker": "GLD",
         "cross_tickers": ["GLD", "SPY", "QQQ"],
         "label": "Gold (GLD)",
@@ -132,6 +137,7 @@ STRATEGY_ROTATION = [
     },
     {
         "id": "macd_cross",
+        "tags": ["macd strategy", "macd crossover", "spy backtest", "s&p 500", "technical indicator", "trading costs", "algorithmic trading", "real data trading"],
         "ticker": "SPY",
         "cross_tickers": ["SPY", "QQQ", "GLD"],
         "label": "S&P 500 (SPY)",
@@ -196,8 +202,14 @@ def compute_rsi(close: pd.Series, period: int = 14) -> pd.Series:
     delta = close.diff()
     gain = delta.clip(lower=0.0).ewm(alpha=1.0 / period, min_periods=period, adjust=False).mean()
     loss = (-delta.clip(upper=0.0)).ewm(alpha=1.0 / period, min_periods=period, adjust=False).mean()
-    rs = gain / loss.replace(0.0, np.nan)
-    return 100.0 - (100.0 / (1.0 + rs))
+    rsi = pd.Series(np.nan, index=close.index, dtype=float)
+    valid = gain.notna() & loss.notna()
+    zero_loss = valid & (loss == 0.0)
+    nz = valid & (loss > 0.0)
+    rsi.loc[zero_loss] = np.where(gain.loc[zero_loss] == 0.0, 50.0, 100.0)
+    rs = gain.loc[nz] / loss.loc[nz]
+    rsi.loc[nz] = 100.0 - (100.0 / (1.0 + rs))
+    return rsi
 
 
 def compute_signal(strat_id: str, close: pd.Series, param: str | None = None) -> pd.Series:
@@ -229,16 +241,19 @@ def compute_signal(strat_id: str, close: pd.Series, param: str | None = None) ->
     return raw.shift(1).fillna(0.0)
 
 
-def download_close(ticker: str, years: int) -> pd.Series:
+def download_close(ticker: str, years: int, warmup_days: int = 380) -> pd.Series:
     end = dt.date.today()
-    start = end - dt.timedelta(days=365 * years)
+    start = end - dt.timedelta(days=365 * years + warmup_days)
     df = yf.download(ticker, start=str(start), end=str(end), progress=False, auto_adjust=True)
-    if df.empty or len(df) < 300:
+    if df.empty:
         raise RuntimeError(f"Insufficient market data returned for {ticker}")
     close = df["Close"]
     if isinstance(close, pd.DataFrame):
         close = close.iloc[:, 0]
-    return close.dropna()
+    close = close.dropna()
+    if len(close) < 300:
+        raise RuntimeError(f"Insufficient non-NaN market data returned for {ticker}")
+    return close
 
 
 def run_stats(close: pd.Series, sig: pd.Series, fee_per_switch: float = 0.0) -> dict:
@@ -247,8 +262,8 @@ def run_stats(close: pd.Series, sig: pd.Series, fee_per_switch: float = 0.0) -> 
     st_rets = rets * sig - turns * fee_per_switch
     eq = (1.0 + st_rets).cumprod()
     n_years = max(1.0, len(close) / 252.0)
-    final = float(eq.iloc[-1])
-    cagr = (final ** (1.0 / n_years) - 1.0) * 100.0
+    final = max(0.0, float(eq.iloc[-1]))
+    cagr = ((final ** (1.0 / n_years) - 1.0) * 100.0) if final > 0.0 else -100.0
     dd_s = ((eq / eq.cummax()) - 1.0) * 100.0
     vol = float(st_rets.std() * np.sqrt(252.0))
     sharpe = float((st_rets.mean() * 252.0) / vol) if vol > 1e-9 else 0.0
@@ -265,13 +280,20 @@ def run_stats(close: pd.Series, sig: pd.Series, fee_per_switch: float = 0.0) -> 
     }
 
 
+def _slice_eval(close_full: pd.Series, sig_full: pd.Series, years: int):
+    cutoff_dt = close_full.index[-1] - pd.Timedelta(days=365 * years)
+    mask = close_full.index >= cutoff_dt
+    return close_full.loc[mask], sig_full.loc[mask]
+
+
 def fetch_backtest(cfg: dict) -> dict:
-    close = download_close(cfg["ticker"], cfg["years"])
+    close_full = download_close(cfg["ticker"], cfg["years"])
+    sig_full = compute_signal(cfg["id"], close_full)
+    close, sig = _slice_eval(close_full, sig_full, cfg["years"])
     rets = close.pct_change().fillna(0.0)
-    sig = compute_signal(cfg["id"], close)
 
     bh_s = run_stats(close, pd.Series(1.0, index=close.index), 0.0)
-    st_s = run_stats(close, sig, 0.0)
+    st_s = run_stats(close, sig, BASE_FEE)
     n_years = max(1.0, len(close) / 252.0)
 
     # Annual returns
@@ -283,15 +305,18 @@ def fetch_backtest(cfg: dict) -> dict:
     win_years = sum(1 for a, b in zip(annual_st, annual_bh) if a >= b)
     worst_idx, best_idx = int(np.argmin(annual_bh)), int(np.argmax(annual_bh))
 
-    # 3-Market Cross-Test (SPY, QQQ, GLD, or TQQQ)
+    # 3-Market Cross-Test (primary ticker marked locked=True to prevent pre-Scene-9 spoiler)
     cross_results = []
     for ct in cfg["cross_tickers"]:
-        c_close = close if ct == cfg["ticker"] else download_close(ct, cfg["years"])
-        c_sig = compute_signal(cfg["id"], c_close)
+        is_primary = ct == cfg["ticker"]
+        c_full = close_full if is_primary else download_close(ct, cfg["years"])
+        c_sig_full = compute_signal(cfg["id"], c_full)
+        c_close, c_sig = _slice_eval(c_full, c_sig_full, cfg["years"])
         c_bh = run_stats(c_close, pd.Series(1.0, index=c_close.index), 0.0)
-        c_st = run_stats(c_close, c_sig, 0.0)
+        c_st = run_stats(c_close, c_sig, BASE_FEE)
         cross_results.append({
             "ticker": ct,
+            "is_primary": is_primary,
             "bh_cagr": c_bh["cagr"],
             "st_cagr": c_st["cagr"],
             "bh_dd": c_bh["dd"],
@@ -300,22 +325,27 @@ def fetch_backtest(cfg: dict) -> dict:
             "beat_ret": c_st["final"] >= c_bh["final"],
         })
 
-    # Real-World Fee / Slippage Friction Test (0%, 0.10%, 0.25% per switch)
+    # Real-World Fee / Slippage Friction Test (0%, 0.10% base, 0.25% heavy per switch)
     fee_results = []
-    for label, rate in [("0.00% (Ideal)", 0.0), ("0.10% (Realistic)", 0.001), ("0.25% (Heavy)", 0.0025)]:
+    for label, rate in [("0.00% (Ideal)", 0.0), ("0.10% (Base Net)", BASE_FEE), ("0.25% (Heavy)", 0.0025)]:
         fs = run_stats(close, sig, rate)
         fee_results.append({"label": label, "rate": rate, "final": fs["final"], "cagr": fs["cagr"], "sharpe": fs["sharpe"]})
 
-    # Parameter Sensitivity Sweep (Fast / Default / Slow)
+    # Parameter Sensitivity Sweep (Fast / Default[locked] / Slow)
     param_results = []
-    for v_label, v_param in cfg["variants"]:
-        vsig = compute_signal(cfg["id"], close, v_param)
-        vs = run_stats(close, vsig, 0.0)
-        param_results.append({"label": v_label, "cagr": vs["cagr"], "dd": vs["dd"], "sharpe": vs["sharpe"], "switches": vs["switches"], "final": vs["final"]})
+    for idx_v, (v_label, v_param) in enumerate(cfg["variants"]):
+        vsig_full = compute_signal(cfg["id"], close_full, v_param)
+        _, vsig = _slice_eval(close_full, vsig_full, cfg["years"])
+        vs = run_stats(close, vsig, BASE_FEE)
+        param_results.append({
+            "label": v_label, "is_default": idx_v == 1,
+            "cagr": vs["cagr"], "dd": vs["dd"], "sharpe": vs["sharpe"],
+            "switches": vs["switches"], "final": vs["final"],
+        })
 
     idx = np.linspace(0, len(close) - 1, 180).astype(int)
     return {
-        "ticker": cfg["ticker"], "label": cfg["label"], "hero": cfg["hero"],
+        "ticker": cfg["ticker"], "label": cfg["label"], "hero": cfg["hero"], "tags": cfg.get("tags", []), "base_fee_bps": int(BASE_FEE * 10000),
         "short_cta": cfg["short_cta"], "hook_myth": cfg["hook_myth"], "hook_question": cfg["hook_question"],
         "entry": cfg["entry"], "exit": cfg["exit"], "years": round(n_years, 1),
         "bh_final": bh_s["final"], "bh_cagr": bh_s["cagr"], "bh_dd": bh_s["dd"], "bh_sharpe": bh_s["sharpe"],
@@ -343,19 +373,26 @@ def build_script(data: dict) -> str:
     else:
         dd_story = f"And here is the twist almost nobody expects — it did not even protect you better. Its worst drawdown finished {abs(dd_diff)} percentage points deeper than holding straight through."
 
-    # Cross-market summary (percentages only, no ending $ spoilers!)
+    # Cross-market summary — NO PRIMARY TICKER SPOILER before Scene 9!
     cr_lines = []
-    beats_count = 0
+    other_beats = 0
+    other_total = 0
     for c in data["cross_results"]:
+        if c.get("is_primary"):
+            cr_lines.append(
+                f"We are keeping {c['ticker']} locked until the final chapter so you do not get spoiled before the full scorecard."
+            )
+            continue
+        other_total += 1
         verdict = "edged out Buy and Hold" if c["beat_ret"] else "lagged Buy and Hold"
         if c["beat_ret"]:
-            beats_count += 1
+            other_beats += 1
         cr_lines.append(
-            f"On {c['ticker']}, Buy and Hold averaged {c['bh_cagr']} percent a year with a {c['bh_dd']} percent max crash, "
-            f"while the rule delivered {c['st_cagr']} percent with a {c['st_dd']} percent drop across {c['switches']} switches — meaning it {verdict} on raw compounding."
+            f"On {c['ticker']} after ten basis points of friction per switch, Buy and Hold averaged {c['bh_cagr']} percent a year with a {c['bh_dd']} percent max crash, "
+            f"while the rule delivered {c['st_cagr']} percent with a {c['st_dd']} percent drop across {c['switches']} switches — meaning it {verdict} on net compounding."
         )
     cross_verdict = (
-        f"So across three separate markets, the rule only beat Buy and Hold on annual return in {beats_count} out of three."
+        f"So across the two companion markets, the rule beat Buy and Hold on net annual return in {other_beats} out of {other_total}."
     )
 
     # Fee friction summary (relative drag, withholding exact $0-fee ending until Scene 9)
@@ -363,14 +400,18 @@ def build_script(data: dict) -> str:
     drag_1 = round(f0["cagr"] - f1["cagr"], 2)
     drag_2 = round(f0["cagr"] - f2["cagr"], 2)
 
-    # Parameter sweep summary (relative CAGR/DD)
+    # Parameter sweep summary — mask Default variant to prevent pre-Scene-9 spoiler!
     p_lines = []
+    non_def = [p for p in data["param_results"] if not p.get("is_default")]
     for p in data["param_results"]:
-        p_lines.append(
-            f"The {p['label']} version compounded at {p['cagr']} percent per year with a {p['dd']} percent max drop, "
-            f"a {p['sharpe']} Sharpe ratio, and {p['switches']} total switches."
-        )
-    p_spread = round(max(p["cagr"] for p in data["param_results"]) - min(p["cagr"] for p in data["param_results"]), 1)
+        if p.get("is_default"):
+            p_lines.append(f"The {p['label']} setting stays locked until Chapter 9.")
+        else:
+            p_lines.append(
+                f"The {p['label']} version compounded at {p['cagr']} percent per year net of fees with a {p['dd']} percent max drop, "
+                f"a {p['sharpe']} Sharpe ratio, and {p['switches']} total switches."
+            )
+    p_spread = round(max(p["cagr"] for p in non_def) - min(p["cagr"] for p in non_def), 1) if non_def else 0.0
 
     gap = abs(data["bh_final"] - data["st_final"])
     gap_note = f"That is a massive {gap:,} dollar gap between the two accounts." if gap >= 1000 else f"The final gap came down to just {gap:,} dollars."
@@ -433,7 +474,7 @@ def build_script(data: dict) -> str:
         f"A rule that looks like genius on one asset can turn into a slow whipsaw tax on another. "
 
         # SCENE 7: Real-World Friction & Slippage Stress Test
-        f"Up to this point, every line assumed a fantasy world where trading is completely free — zero spread, zero slippage, zero commissions, and zero tax friction. "
+        f"Every strategy metric you see today already deducts a realistic ten basis points per switch leg for estimated spread and slippage — unlike fantasy zero-cost YouTube backtests. Note that taxes, overnight swap fees, and leveraged margin borrowing are excluded on daily ETF data, so real costs can run even higher. "
         f"Real brokerage accounts do not work like that. Every time a rule flashes a signal and flips from cash to stocks or back again, you pay the invisible toll of bid-ask spreads and execution delay. "
         f"So we stress-tested the {data['hero']} rule across {data['switches']} switches under three cost tiers: ideal zero-cost execution, realistic ten basis points per switch, and heavy twenty-five basis points per switch. "
         f"At realistic ten basis points of friction, annual compounding dropped by {drag_1} percentage points compared to the ideal zero-cost backtest. "
@@ -445,7 +486,7 @@ def build_script(data: dict) -> str:
         f"Online educators love showing the exact textbook setting that happened to shine over the last decade. "
         f"But what happens if we nudge those numbers slightly faster or slightly slower? A truly robust idea should hold together across a neighborhood of reasonable settings, not fall off a cliff the moment you change one digit. "
         f"{' '.join(p_lines)} "
-        f"Across those three variations, the gap between the strongest and weakest annual growth rate was {p_spread} percentage points. "
+        f"Between the faster and slower variations alone, the gap in net annual growth rate was {p_spread} percentage points. "
         f"A tight spread suggests a stable underlying behavior — while a wide spread warns that small tweaks can radically swing your long-term outcome depending on which market decade you happen to live through. "
 
         # SCENE 9: Final Climax & Scorecard Reveal
@@ -463,23 +504,12 @@ def build_script(data: dict) -> str:
 
 
 def build_description(data: dict) -> str:
-    cr_txt = "\n".join(
-        f"• {c['ticker']}: BH {c['bh_cagr']}% CAGR ({c['bh_dd']}% DD) vs Rule {c['st_cagr']}% CAGR ({c['st_dd']}% DD, {c['switches']} switches)"
-        for c in data["cross_results"]
-    )
-    fee_txt = "\n".join(f"• {f['label']}: ${f['final']:,} | {f['cagr']}% CAGR | Sharpe {f['sharpe']}" for f in data["fee_results"])
-    p_txt = "\n".join(f"• {p['label']}: {p['cagr']}% CAGR | {p['dd']}% DD | Sharpe {p['sharpe']}" for p in data["param_results"])
     return (
-        f"We stress-tested {data['hero']} on {data['years']} years of real {data['label']} ({data['ticker']}) "
-        f"data with strict zero-lookahead execution, a 3-market cross-test, fee friction, and parameter sweeps.\n\n"
-        f"Exact Rules:\n• Entry: {data['entry']}\n• Exit: {data['exit']}\n• Execution: Signal on close applies to next day return (shift 1)\n\n"
-        f"3-Market Cross-Test:\n{cr_txt}\n\n"
-        f"Slippage / Fee Friction Stress Test:\n{fee_txt}\n\n"
-        f"Parameter Sensitivity:\n{p_txt}\n\n"
-        f"Final Scorecard ($10,000 Starting Capital on {data['ticker']}):\n"
-        f"• Buy & Hold: ${data['bh_final']:,} | CAGR {data['bh_cagr']}% | Max DD {data['bh_dd']}% | Sharpe {data['bh_sharpe']}\n"
-        f"• {data['hero']}: ${data['st_final']:,} | CAGR {data['st_cagr']}% | Max DD {data['st_dd']}% | Sharpe {data['st_sharpe']}\n"
-        f"• Time in Market: {data['time_in']}% | Total Switches: {data['switches']} | Beat/Tie Years: {data['win_years']}/{data['total_years_shown']}\n\n"
+        f"We stress-tested {data['hero']} on {data['years']} years of real {data['label']} "
+        f"data with strict zero-lookahead execution, a 3-market cross-test, realistic {data['base_fee_bps']} bps friction per switch leg, and parameter sweeps.\n\n"
+        f"Exact Rules:\n• Entry: {data['entry']}\n• Exit: {data['exit']}\n• Execution: Signal on close applies to next day return (shift 1)\n"
+        f"• Base Cost Model: {data['base_fee_bps']} bps (0.10%) per switch leg for estimated spread & slippage (taxes, overnight swaps & margin borrowing excluded on daily ETF data).\n\n"
+        f"Watch until Chapter 9 for the full $10,000 net scorecard and winner reveal!\n\n"
         f"Data source: Yahoo Finance ({', '.join(c['ticker'] for c in data['cross_results'])}). Educational backtest only — not financial advice.\n\n{DISCLAIMER}"
     )
 
@@ -561,7 +591,7 @@ def draw_chrome(d: ImageDraw.ImageDraw, t: float, prog: float, chapter: str, dat
 
     d.rounded_rectangle([36, 22, W - 36, 98], radius=14, fill=PANEL, outline=GRID, width=2)
     d.ellipse([54, 51, 70, 67], fill=GREEN if pulse(t, 4.5) > 0.35 else (18, 90, 58))
-    d.text((84, 36), f"REAL DATA TRADING  •  {data['label'].upper()}  •  {chapter}", fill=CYAN, font=fonts["tag"])
+    d.text((84, 36), f"RDT  •  {data['ticker']}  •  {chapter}", fill=CYAN, font=fonts["tag"])
     d.text((W - 240, 36), f"{int(prog * 100):02d}% COMPLETE", fill=GOLD, font=fonts["tag"])
     d.rectangle([36, H - 28, W - 36, H - 18], fill=GRID)
     fill_x = 36 + int((W - 72) * prog)
@@ -741,12 +771,19 @@ def render_video(data: dict, audio_path: Path, out_mp4: Path) -> None:
                     oy = int((1.0 - cp) * 70)
                     col = GREEN if cr["beat_ret"] else RED
                     d.rounded_rectangle([x0, 206 + oy, x0 + 368, 560 + oy], radius=20, fill=PANEL, outline=col, width=3)
-                    d.text((x0 + 28, 232 + oy), cr["ticker"], fill=WHITE, font=fonts["h1"])
-                    d.text((x0 + 28, 320 + oy), f"BH CAGR: {cr['bh_cagr']}%", fill=CYAN, font=fonts["sub"])
-                    d.text((x0 + 28, 364 + oy), f"Rule CAGR: {cr['st_cagr']}%", fill=col, font=fonts["sub"])
-                    d.text((x0 + 28, 420 + oy), f"Max DD: {cr['bh_dd']}% → {cr['st_dd']}%", fill=MUTED, font=fonts["sm"])
-                    d.text((x0 + 28, 464 + oy), f"Switches: {cr['switches']}", fill=MUTED, font=fonts["sm"])
-                    d.text((x0 + 28, 506 + oy), "BEAT BH" if cr["beat_ret"] else "LAGGED BH", fill=col, font=fonts["card_lbl"])
+                    if cr.get("is_primary"):
+                        d.rounded_rectangle([x0, 206 + oy, x0 + 368, 560 + oy], radius=20, fill=(22, 18, 12), outline=GOLD, width=3)
+                        d.text((x0 + 28, 232 + oy), f"{cr['ticker']} (MAIN)", fill=GOLD, font=fonts["h2"])
+                        d.text((x0 + 145, 315 + oy), "?", fill=GOLD, font=fonts["huge"])
+                        d.text((x0 + 28, 450 + oy), "LOCKED UNTIL CH. 9", fill=WHITE, font=fonts["card_lbl"])
+                        d.text((x0 + 28, 495 + oy), "No spoilers before scorecard", fill=MUTED, font=fonts["sm"])
+                    else:
+                        d.text((x0 + 28, 232 + oy), cr["ticker"], fill=WHITE, font=fonts["h1"])
+                        d.text((x0 + 28, 320 + oy), f"BH CAGR: {cr['bh_cagr']}%", fill=CYAN, font=fonts["sub"])
+                        d.text((x0 + 28, 364 + oy), f"Rule CAGR: {cr['st_cagr']}%", fill=col, font=fonts["sub"])
+                        d.text((x0 + 28, 420 + oy), f"Max DD: {cr['bh_dd']}% → {cr['st_dd']}%", fill=MUTED, font=fonts["sm"])
+                        d.text((x0 + 28, 464 + oy), f"Switches: {cr['switches']}", fill=MUTED, font=fonts["sm"])
+                        d.text((x0 + 28, 506 + oy), "BEAT BH" if cr["beat_ret"] else "LAGGED BH", fill=col, font=fonts["card_lbl"])
 
             elif prog < 0.79:
                 # SCENE 7: NEW — Fee / Slippage Friction Stress Test
@@ -759,16 +796,16 @@ def render_video(data: dict, audio_path: Path, out_mp4: Path) -> None:
                     if bp <= 0.01:
                         continue
                     y0 = 214 + i * 138
-                    bar_w = max(40, int(max(0.0, fr["cagr"]) / max_c * 720 * bp))
+                    bar_w = max(40, int(max(0.0, fr["cagr"]) / max_c * 520 * bp))
                     col = [GREEN, GOLD, RED][i]
                     d.rounded_rectangle([64, y0, W - 64, y0 + 108], radius=16, fill=PANEL, outline=col, width=2)
-                    d.text((92, y0 + 20), fr["label"], fill=WHITE, font=fonts["sub"])
-                    d.rectangle([380, y0 + 30, 380 + bar_w, y0 + 78], fill=col)
-                    d.text((396 + bar_w, y0 + 34), f"{fr['cagr']}% CAGR  (Sharpe {fr['sharpe']})", fill=WHITE, font=fonts["sm"])
+                    d.text((92, y0 + 34), fr["label"], fill=WHITE, font=fonts["sub"])
+                    d.rectangle([390, y0 + 30, 390 + bar_w, y0 + 78], fill=col)
+                    d.text((406 + bar_w, y0 + 38), f"{fr['cagr']}%  (Sh {fr['sharpe']})", fill=WHITE, font=fonts["sm"])
 
-            elif prog < 0.89:
-                # SCENE 8: NEW — Parameter Sensitivity Sweep
-                sp = (prog - 0.79) / 0.10
+            elif prog < 0.855:
+                # SCENE 8: Parameter Sensitivity Sweep (Default card locked until Ch. 9!)
+                sp = (prog - 0.79) / 0.065
                 draw_chrome(d, t, prog, "8/9  PARAMETER SENSITIVITY", data, fonts)
                 d.text((64, 128), "LUCKY SETTING OR REAL EDGE?", fill=GOLD, font=fonts["h2"])
                 for i, pr in enumerate(data["param_results"]):
@@ -777,18 +814,23 @@ def render_video(data: dict, audio_path: Path, out_mp4: Path) -> None:
                         continue
                     x0 = 64 + i * 392
                     oy = int((1.0 - cp) * 70)
-                    is_def = i == 1
+                    is_def = pr.get("is_default", i == 1)
                     col = GOLD if is_def else CYAN
-                    d.rounded_rectangle([x0, 212 + oy, x0 + 368, 560 + oy], radius=20, fill=PANEL, outline=col, width=4 if is_def else 2)
+                    d.rounded_rectangle([x0, 212 + oy, x0 + 368, 560 + oy], radius=20, fill=(22, 18, 12) if is_def else PANEL, outline=col, width=4 if is_def else 2)
                     d.text((x0 + 26, 240 + oy), pr["label"], fill=col, font=fonts["tag"])
-                    d.text((x0 + 26, 308 + oy), f"{pr['cagr']}% CAGR", fill=WHITE, font=fonts["big"])
-                    d.text((x0 + 26, 404 + oy), f"Max DD: {pr['dd']}%", fill=RED, font=fonts["sub"])
-                    d.text((x0 + 26, 452 + oy), f"Sharpe: {pr['sharpe']}", fill=GREEN, font=fonts["sub"])
-                    d.text((x0 + 26, 500 + oy), f"Switches: {pr['switches']}", fill=MUTED, font=fonts["sm"])
+                    if is_def:
+                        d.text((x0 + 145, 305 + oy), "?", fill=GOLD, font=fonts["huge"])
+                        d.text((x0 + 26, 448 + oy), "LOCKED UNTIL CH. 9", fill=WHITE, font=fonts["card_lbl"])
+                        d.text((x0 + 26, 495 + oy), "No pre-reveal spoilers", fill=MUTED, font=fonts["sm"])
+                    else:
+                        d.text((x0 + 26, 314 + oy), f"{pr['cagr']}% CAGR", fill=WHITE, font=fonts["h2"])
+                        d.text((x0 + 26, 404 + oy), f"Max DD: {pr['dd']}%", fill=RED, font=fonts["sub"])
+                        d.text((x0 + 26, 452 + oy), f"Sharpe: {pr['sharpe']}", fill=GREEN, font=fonts["sub"])
+                        d.text((x0 + 26, 500 + oy), f"Switches: {pr['switches']}", fill=MUTED, font=fonts["sm"])
 
             else:
-                # SCENE 9: Final Climax & Scorecard Reveal
-                sp = (prog - 0.89) / 0.11
+                # SCENE 9: Final Climax & Scorecard Reveal (synced to voiceover ~85.5%)
+                sp = (prog - 0.855) / 0.145
                 draw_chrome(d, t, prog, "9/9  FINAL REVEAL & SCORECARD", data, fonts)
                 rows = [
                     ("Ending Value ($10K)", f"${data['bh_final']:,}", f"${data['st_final']:,}"),
@@ -840,7 +882,7 @@ def main() -> None:
     print(f"[2/5] Synthesizing 9-scene Storyline v3 voiceover ({len(script.split())} words)...")
     asyncio.run(synth_tts(script, voice, audio_path))
 
-    safe_title = "".join(ch for ch in title if ch.isalnum() or ch in (" ", "-", "_")).strip()
+    safe_title = "".join(ch for ch in title if ch.isalnum() or ch in (" ", "-", "_")).strip() or f"{cfg['id']}_video"
     mp4_path = OUT_DIR / f"{safe_title}.mp4"
     thumb_path = OUT_DIR / "thumbnail.png"
 
@@ -854,7 +896,7 @@ def main() -> None:
     meta = {
         "title": title, "description": build_description(data), "filename": mp4_path.name,
         "mp4_path": str(mp4_path), "thumb_path": str(thumb_path), "thumb_filename": thumb_path.name,
-        "ticker": cfg["ticker"], "strategy_id": cfg["id"], "voice_tag": voice_tag,
+        "ticker": cfg["ticker"], "strategy_id": cfg["id"], "voice_tag": voice_tag, "tags": data["tags"],
     }
     meta_path = OUT_DIR / "metadata.json"
     meta_path.write_text(json.dumps(meta, indent=2), encoding="utf-8")
