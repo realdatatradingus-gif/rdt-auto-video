@@ -419,8 +419,7 @@ def build_scenes(data: dict) -> list[str]:
     return [
         # SCENE 1: Open-Loop Hook + Signature Brand Intro (NO SPOILERS)
         f"{data['hook_myth']} {data['hook_question']} "
-        f"Welcome to Real Data Trading, where we backtest viral trading strategies with real historical data and zero hype. "
-        f"Let's look at the numbers. "
+        f"Welcome to Real Data Trading — real data, zero hype. "
         f"Most clips on social media stop at one cherry-picked chart and call it proof. "
         f"We are going much deeper today. We put ten thousand dollars on the line across {data['years']} years of real {data['label']} closing prices, "
         f"then we cross-tested the exact same rule on two completely different markets, hit it with realistic trading fees, and swept three parameter settings to see if the edge is real or pure luck. "
