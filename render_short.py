@@ -122,6 +122,7 @@ def build_short_script(label: str, data: dict) -> str:
     winner = "Buy and Hold" if data["bh_final"] >= data["st_final"] else "the 200-day filter"
     return (
         f"What happened to ten thousand dollars on {label} over {data['years']} years? "
+        f"Real Data Trading — zero hype, real math. "
         f"Buy and Hold grew it to {data['bh_final']:,} dollars, "
         f"with a brutal max drawdown of {data['bh_dd']} percent. "
         f"The 200-day moving average rule turned that same ten thousand into {data['st_final']:,} dollars, "
