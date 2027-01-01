@@ -417,8 +417,10 @@ def build_scenes(data: dict) -> list[str]:
     gap_note = f"That is a massive {gap:,} dollar gap between the two accounts." if gap >= 1000 else f"The final gap came down to just {gap:,} dollars."
 
     return [
-        # SCENE 1: Open-Loop Hook (NO SPOILERS)
+        # SCENE 1: Open-Loop Hook + Signature Brand Intro (NO SPOILERS)
         f"{data['hook_myth']} {data['hook_question']} "
+        f"Welcome to Real Data Trading, where we backtest viral trading strategies with real historical data and zero hype. "
+        f"Let's look at the numbers. "
         f"Most clips on social media stop at one cherry-picked chart and call it proof. "
         f"We are going much deeper today. We put ten thousand dollars on the line across {data['years']} years of real {data['label']} closing prices, "
         f"then we cross-tested the exact same rule on two completely different markets, hit it with realistic trading fees, and swept three parameter settings to see if the edge is real or pure luck. "
