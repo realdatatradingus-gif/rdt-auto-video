@@ -583,8 +583,30 @@ def render_thumbnail(data: dict, out_png: Path) -> None:
 
 
 async def synth_tts(text: str, voice: str, out_mp3: Path) -> None:
+    """Retry edge-tts with exponential backoff and voice fallback to survive close code 1006 throttling."""
     import edge_tts
-    await edge_tts.Communicate(text=text, voice=voice, rate="+2%").save(str(out_mp3))
+    if "Ava" in voice or "Jenny" in voice or "Aria" in voice:
+        fallbacks = [voice, "en-US-AvaNeural", "en-US-JennyNeural", "en-US-AriaNeural"]
+    else:
+        fallbacks = [voice, "en-US-AndrewNeural", "en-US-GuyNeural", "en-US-ChristopherNeural"]
+    voice_plan = list(dict.fromkeys(fallbacks))
+    delays = [2, 4, 8, 12, 18]
+    last_err: Exception | None = None
+    for attempt in range(5):
+        v = voice_plan[min(attempt, len(voice_plan) - 1)]
+        try:
+            if out_mp3.exists():
+                out_mp3.unlink()
+            await edge_tts.Communicate(text=text, voice=v, rate="+2%").save(str(out_mp3))
+            if out_mp3.exists() and out_mp3.stat().st_size > 1000:
+                return
+            raise RuntimeError(f"Empty TTS output for {out_mp3.name} ({v})")
+        except Exception as exc:
+            last_err = exc
+            wait = delays[attempt]
+            print(f"      [TTS retry {attempt+1}/5] voice={v} failed ({type(exc).__name__}); retrying in {wait}s...")
+            await asyncio.sleep(wait)
+    raise RuntimeError(f"TTS failed after 5 attempts for {out_mp3.name}: {last_err}")
 
 
 async def synth_scenes_audio(scenes: list[str], voice: str, out_mp3: Path) -> list[float]:
@@ -596,6 +618,8 @@ async def synth_scenes_audio(scenes: list[str], voice: str, out_mp3: Path) -> li
         await synth_tts(text, voice, seg)
         seg_paths.append(seg)
         durations.append(get_duration(seg))
+        if i < len(scenes) - 1:
+            await asyncio.sleep(1.5)
     list_file = OUT_DIR / "_concat_list.txt"
     list_file.write_text("\n".join(f"file '{sp.resolve()}'" for sp in seg_paths), encoding="utf-8")
     subprocess.check_call([
