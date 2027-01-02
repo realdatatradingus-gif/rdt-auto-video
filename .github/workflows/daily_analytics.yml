@@ -1,1 +1,36 @@
+name: Real Data Trading Daily Analytics
 
+on:
+  schedule:
+    - cron: '0 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  fetch-analytics:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Fetch YouTube Analytics snapshot
+        env:
+          YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
+          YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
+          YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
+        run: python fetch_analytics.py
+
+      - name: Upload analytics artifact (30 days)
+        uses: actions/upload-artifact@v4
+        with:
+          name: rdt-analytics-${{ github.run_id }}
+          path: out_analytics/analytics_latest.json
+          retention-days: 30
