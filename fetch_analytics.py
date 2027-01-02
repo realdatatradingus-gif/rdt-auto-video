@@ -15,6 +15,7 @@ import datetime as dt
 import json
 import os
 from pathlib import Path
+from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
@@ -25,8 +26,12 @@ OUT_DIR.mkdir(parents=True, exist_ok=True)
 def http_post_form(url: str, data: dict) -> dict:
     body = urlencode(data).encode("utf-8")
     req = Request(url, data=body, headers={"Content-Type": "application/x-www-form-urlencoded"})
-    with urlopen(req, timeout=30) as resp:
-        return json.loads(resp.read().decode("utf-8"))
+    try:
+        with urlopen(req, timeout=30) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+    except HTTPError as exc:
+        err_body = exc.read().decode("utf-8", errors="replace")
+        raise RuntimeError(f"HTTP {exc.code}: {err_body}") from exc
 
 
 def http_get_json(url: str, access_token: str) -> dict:
